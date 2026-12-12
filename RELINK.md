@@ -15,8 +15,8 @@ Provide the **matching** source trees, not a link to a moving branch:
 - `ayaori-ginny/third_party/nuked-opn2/` contains the entire modified
   library source. It can be changed and rebuilt under its existing terms.
 - `ayaori-ginny/src/`, `tests/` and `CMakeLists.txt` contain the original
-  AGPL-3.0-only instrument. `Resources/` and `art/` contain GPL-3.0-only
-  artwork and the sources to regenerate it.
+  AGPL-3.0-only instrument. `Resources/` contains the GPL-3.0-only
+  faceplate. Preserve its source notice in `NOTICE`.
 - `ayaori-native-sdk/native/` contains the GPL-3.0-only API, authoring code,
   CMake packaging tools and host. Include its full checkout for the session
   engine, tests and command-line examples. The native instrument does not

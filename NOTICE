@@ -1,0 +1,29 @@
+Ginny by Ayaori contributors. Original instrument code and built-in patch
+definitions: AGPL-3.0-only. Ayaori SDK, documentation and art: GPL-3.0-only.
+This instrument includes Nuked OPN2 (YM3438/YM2612) by Alexey Khokholov
+(Nuke.YKT), copyright (C) 2017-2022, under LGPL-2.1-or-later. We choose LGPL
+version 3 for this combined build. Original
+terms and notices remain in third_party/nuked-opn2. See LICENSES for GPLv3, AGPLv3,
+LGPLv2.1 and LGPLv3. See RELINK.md for details. Rebuilding the
+provided complete sources with a modified library and debugging such a
+modification is permitted. No trademark owner sponsors this instrument.
+
+Upstream: https://github.com/nukeykt/Nuked-OPN2/tree/335747d78cb0abbc3b55b004e62dad9763140115
+Original SHA-256:
+8fa385546f0f2d1c975d097002af00cd729ae2ae097c068e9c883ce08ddf3a76  ym3438.c
+8e60e35f77049d0e600ad1a47bfc3dfc8b832483e614104473a83c1f33cd7189  ym3438.h
+20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331  LICENSE
+
+Local changes to ym3438.c and ym3438.h, 2026-12-12, Ayaori contributors:
+move the output chip revision selection from a file static to each instance,
+including a per-instance setter. Multiply negative envelope values by the
+power of two instead of left-shifting negative signed integers. These changes
+are available under LGPL-2.1-or-later like the upstream core.
+
+Pinned file header versions: ym3438.c 1.0.12 (2017–2022) and
+ym3438.h 1.0.9 (2017–2021). Local source SHA-256:
+aa6a1fdc7ce3e56684560d4a1318073c47d1680bd0360d8633290535f43f5d6f  ym3438.c
+79531da712a2e724113619b21c2e9237f8d83a36a42f59d26375a9ee13a1ae96  ym3438.h
+
+No font files are embedded. Noto Sans Display 2.003, copyright 2015
+Google Inc., was used to generate lettering under OFL-1.1.

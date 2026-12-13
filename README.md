@@ -12,7 +12,7 @@ module has Glass arpeggio on FM 1, with its third operator selected.*
 
 ## Compiled downloads
 
-[Build plug-in packages](../../actions/workflows/build.yml) builds and tests
+[Build plug-in packages](https://github.com/Nyan33/ayaori-ginny/actions/workflows/build.yml) builds and tests
 **Ginny.ayplug** on Windows x86-64 and Linux x86-64 for pushes to `main`,
 `v*` tags, pull requests and manual runs. Open a successful run and download
 the artifact for your operating system under **Artifacts** (GitHub sign-in

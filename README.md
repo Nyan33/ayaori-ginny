@@ -121,7 +121,7 @@ song loader or claim that arbitrary Furnace projects will null against it.
 [License texts](LICENSES/)
 
 The workflow builds native x86-64 modules on Windows and Linux, tests
-both the build and the extracted ZIP, and includes matching sources. A
+both the build and the extracted ZIP. A
 version tag only publishes after the two packages pass validation. A
 checksum detects corruption; it is **not** an independent signature.
 
@@ -150,3 +150,11 @@ A modified version supporting remote interaction over a computer network
 must prominently offer those users access to the corresponding source at
 no charge, including the combined GPLv3 portions as specified in §13. This
 offline instrument has no network interface. AGPL does not forbid sales.
+
+## Corresponding Source
+
+For the existing 1.1.0 release, download the [matching source](https://github.com/Nyan33/ayaori-ginny/archive/1fd3c9e414b6c775b1c6b96d6dca5cf474dcd2f8.zip),
+including build scripts and the exact vendored SDK. For later releases,
+use **Source code** on that release page, or the exact commit URL from
+SOURCE.txt inside the installed bundle. Future platform ZIPs contain
+runtime files and license notices only. Historical downloads are unchanged.

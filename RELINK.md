@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Build or relink Ginny
 
-Start in `Source/ayaori-ginny/` from the ZIP for your binary, or at the
-root of the corresponding Git checkout. Use a fresh build directory per
+Start at the root of the exact corresponding source archive linked in
+SOURCE.txt or on the release page. Old ZIPs also include Source/ayaori-ginny/.
+Use a fresh build directory per
 configuration. The tarball or ZIP of a Git repository alone does not
 contain the built plug-in.
 

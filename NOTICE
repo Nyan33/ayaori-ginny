@@ -51,3 +51,9 @@ BUILD.json records the exact vendored Git subtree for this binary.
 The optional editor links to Qt 6 dynamically. This source distribution
 does not include a Qt runtime or plugins. See https://www.qt.io/licensing/
 for Qt terms and https://code.qt.io/cgit/qt/qtbase.git/ for Qt source.
+
+Corresponding Source for a binary release is the GitHub Source code
+archive for that exact tag, including sdk/vendor and the build scripts.
+New binary packages contain SOURCE.txt with a direct archive link to
+the exact build commit. Do not substitute the moving main branch:
+https://github.com/Nyan33/ayaori-ginny/releases

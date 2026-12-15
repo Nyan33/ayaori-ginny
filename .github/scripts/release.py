@@ -9,12 +9,24 @@ TARGETS=('linux-x86_64','windows-x86_64')
 MAX_ARCHIVE=64*1024*1024
 MAX_TOTAL=128*1024*1024
 MAX_FILE=32*1024*1024
+BINARY_LAYOUT='binary-only-v1'
+SOURCE_LAYOUT='bundled-source-v0'
+HISTORICAL_TAGS={'v1.0.0','v1.1.0'}
 RESERVED={'CON','PRN','AUX','NUL',*(f'COM{i}' for i in range(1,10)),*(f'LPT{i}' for i in range(1,10))}
 
 def need(ok,why):
     if not ok: raise ValueError(why)
 
 def sha(data): return hashlib.sha256(data).hexdigest()
+
+def source_url(repo,commit):
+    need(repo in ('ayaori-ginny','ayaori-nessie') and re.fullmatch(r'[0-9a-f]{40}',commit),
+         'exact corresponding source required')
+    return 'https://github.com/Nyan33/'+repo+'/archive/'+commit+'.zip'
+
+def source_notice(repo,commit):
+    return ('Corresponding source, including the vendored SDK, licenses and build scripts:\n'
+            +source_url(repo,commit)+'\n').encode('ascii')
 
 def pairs(items):
     result={}
@@ -47,7 +59,7 @@ GINNY_FACTORY = (
 )
 
 
-def ginny_bundle(z, read, manifest, target, digest, source):
+def ginny_bundle(z, read, manifest, target, digest, read_source, notice=None):
     package='Ginny.ayplug/'
     need(set(manifest)=={'format','abi','id','name','vendor','version','role','target',
                          'module','sha256','inputs','outputs','midi'},'processor manifest shape')
@@ -60,11 +72,16 @@ def ginny_bundle(z, read, manifest, target, digest, source):
         'LICENSES/'+stem+'.txt' for stem in ('AGPL-3.0-only','GPL-2.0-or-later',
         'GPL-3.0-only','LGPL-2.1-or-later','LGPL-3.0-only','OFL-1.1')}
     factory={'Presets/'+name+'.aypreset' for name in GINNY_FACTORY}
-    expected={'manifest.json',manifest['module'],'editor.json',editor,asset} | notices | factory
+    if notice is not None:
+        need(read(package+'SOURCE.txt')==notice,'corresponding source link mismatch')
+        notices_available=notices | {'SOURCE.txt'}
+    else:
+        notices_available=notices
+    expected={'manifest.json',manifest['module'],'editor.json',editor,asset} | notices_available | factory
     need({p for p in z.namelist() if p.startswith(package)}=={package+p for p in expected},
          'package must contain exactly the processor, editor, artwork, 14 factory patches and notices')
     for path in notices:
-        need(read(package+path).replace(b'\r\n',b'\n')==read(source+path).replace(b'\r\n',b'\n'),
+        need(read(package+path).replace(b'\r\n',b'\n')==read_source(path).replace(b'\r\n',b'\n'),
              'licensing files differ from source')
     descriptor=json.loads(read(package+'editor.json'),object_pairs_hook=pairs)
     gui=read(package+editor)
@@ -90,10 +107,10 @@ def ginny_bundle(z, read, manifest, target, digest, source):
                  'editor/panel.cpp','Resources/chassis.jpg','third_party/nuked-psg/ympsg.c',
                  'sdk/vendor/include/ayaori/ayplug_v2.h','sdk/vendor/include/ayaori/aypreset.hpp',
                  'sdk/vendor/include/ayaori/ay_editor_state_v1.h'):
-        need(read(source+path),'incomplete corresponding source')
+        need(read_source(path),'incomplete corresponding source')
 
 
-def validate_zip(path,repo,commit,tag,target):
+def validate_zip(path,repo,commit,tag,target,source_checkout=None):
     need(path.is_file() and not path.is_symlink(),'regular archive required')
     need(0<path.stat().st_size<=MAX_ARCHIVE,'archive size limit')
     data=path.read_bytes()
@@ -133,6 +150,21 @@ def validate_zip(path,repo,commit,tag,target):
         need(meta.get('plugin')==name and meta.get('plugin_version')==version,'build name/version mismatch')
         need(meta.get('commit')==commit and meta.get('target')==target and meta.get('tests')=='passed','build provenance mismatch')
         modern=name=='Ginny' and version!='1.0.0'
+        layout=meta.get('package_layout',SOURCE_LAYOUT)
+        need(layout in (SOURCE_LAYOUT,BINARY_LAYOUT),'unknown package layout')
+        binary_only=layout==BINARY_LAYOUT
+        need(binary_only or 'v'+version in HISTORICAL_TAGS,'future packages must not embed sources')
+        if binary_only:
+            need(modern and source_checkout is not None,'binary-only verification needs exact tagged source')
+            need(not any(n.startswith('Source/') for n in z.namelist()),'source embedded in binary ZIP')
+            head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=source_checkout).decode().strip()
+            need(head==commit,'binary-only source checkout commit mismatch')
+            canonical=tracked_source(source_checkout)
+            def read_source(relative):
+                need(relative in canonical,'missing corresponding source: '+relative)
+                return canonical[relative]
+        else:
+            def read_source(relative): return read('Source/'+repo+'/'+relative)
         need(re.fullmatch(r'[0-9a-f]{40}',meta.get('sdk_tree' if modern else 'sdk_commit','')),'missing exact SDK source pin')
         manifest=json.loads(read(package+'/manifest.json'),object_pairs_hook=pairs)
         abi=1 if name in ('Nessie','Ginny') and not modern else 2
@@ -145,29 +177,29 @@ def validate_zip(path,repo,commit,tag,target):
         need(read(package+'.sha256').decode().strip()==digest,'native trust pin mismatch')
         if abi==2: need(manifest.get('version')==version,'native manifest semantic version mismatch')
         native_machine(binary,target)
-        source='Source/'+repo+'/'
-        cmake=read(source+'CMakeLists.txt').decode()
+        cmake=read_source('CMakeLists.txt').decode()
         need(re.search(r'project\('+name+r' VERSION '+re.escape(version)+r' LANGUAGES',cmake),'source project version mismatch')
-        read(source+'LICENSE');read(source+'.github/scripts/build.py');read(source+'.github/scripts/release.py')
+        read_source('LICENSE');read_source('.github/scripts/build.py');read_source('.github/scripts/release.py')
         if abi==1:
             read('Source/ayaori-native-sdk/LICENSE')
             read('Source/ayaori-native-sdk/native/Package.cmake')
             read('Source/ayaori-native-sdk/native/include/ayplug.h')
-            read(source+'LICENSES/AGPL-3.0-only.txt')
-            read(source+'Resources/chassis.jpg')
+            read_source('LICENSES/AGPL-3.0-only.txt')
+            read_source('Resources/chassis.jpg')
         elif modern:
-            ginny_bundle(z,read,manifest,target,digest,source)
+            ginny_bundle(z,read,manifest,target,digest,read_source,
+                          source_notice(repo,commit) if binary_only else None)
         else:
             read('Source/ayaori-plugin-sdk/LICENSE')
             read('Source/ayaori-plugin-sdk/include/ayaori/ayplug_v2.h')
-            need(b'NOREF_VERSION' in read(source+'plugin/player.cpp'),'API must share project version')
+            need(b'NOREF_VERSION' in read_source('plugin/player.cpp'),'API must share project version')
         if name=='Ginny':
-            read(source+'NOTICE');read(source+'RELINK.md')
-            read(source+'third_party/nuked-opn2/ym3438.c')
-            read(source+'LICENSES/LGPL-3.0-only.txt')
-    return {'path':str(path),'name':path.name,'size':len(data),'sha256':sha(data),'target':target,'abi':abi}
+            read_source('NOTICE');read_source('RELINK.md')
+            read_source('third_party/nuked-opn2/ym3438.c')
+            read_source('LICENSES/LGPL-3.0-only.txt')
+    return {'path':str(path),'name':path.name,'size':len(data),'sha256':sha(data),'target':target,'abi':abi,'layout':layout}
 
-def validate_assets(directory,repo,commit,tag):
+def validate_assets(directory,repo,commit,tag,source_checkout=None):
     need(re.fullmatch(r'ayaori-(nessie|ginny|noref)',repo),'unexpected repository')
     need(re.fullmatch(r'[0-9a-f]{40}',commit),'exact commit required')
     files=[p for p in directory.rglob('*') if p.is_file()]
@@ -178,7 +210,8 @@ def validate_assets(directory,repo,commit,tag):
         leaf=f'{name}-{tag.removeprefix("v")}-{target}.ayplug.zip'
         matches=[p for p in files if p.name==leaf]
         need(len(matches)==1,'missing or duplicate platform artifact')
-        out.append(validate_zip(matches[0],repo,commit,tag,target))
+        out.append(validate_zip(matches[0],repo,commit,tag,target,source_checkout))
+    need(len({x['layout'] for x in out})==1,'platform package layouts differ')
     expected={x['name'] for x in out}|{x['name']+'.sha256' for x in out}
     need({p.name for p in files}==expected,'unexpected artifact file')
     return out
@@ -199,6 +232,18 @@ def verify_sources(assets,repo,commit,checkout):
     sdk=checkout/'.dependencies/sdk'
     sdk_head=subprocess.check_output(['git','rev-parse','HEAD:sdk/vendor' if modern else 'HEAD'],
                                      cwd=checkout if modern else sdk).decode().strip()
+    layouts={asset.get('layout',SOURCE_LAYOUT) for asset in assets}
+    need(len(layouts)==1,'platform package layouts differ')
+    if layouts=={BINARY_LAYOUT}:
+        need(modern,'binary-only verification needs the matching vendored SDK')
+        for asset in assets:
+            with zipfile.ZipFile(asset['path']) as z:
+                meta=json.loads(z.read('BUILD.json'),object_pairs_hook=pairs)
+                need(meta['sdk_tree']==sdk_head and meta['sdk_repository']=='Nyan33/ayaori-plugin-sdk',
+                     'SDK source commit mismatch')
+                need(z.read(repo.rsplit('-',1)[1].title()+'.ayplug/SOURCE.txt')==source_notice(repo,commit),
+                     'corresponding source link mismatch')
+        return
     paths=('native','LICENSE','engine.cpp','engine.hpp','automation.cpp','automation.hpp','project.cpp','project.hpp') if legacy else ()
     prefix='Source/'+('ayaori-native-sdk/' if legacy else 'ayaori-plugin-sdk/')
     canonical={'Source/'+repo+'/'+n:v for n,v in tracked_source(checkout).items()}
@@ -269,7 +314,7 @@ def check_recovery(repo):
              'original native platform build was not successful')
     return commit,run
 
-def release_notes(repo,commit):
+def release_notes(repo,commit,binary_only=False):
     notes=('Native .ayplug plug-in packages for Windows x86-64 and Linux x86-64.\n\n'
       'Extract the ZIP and keep the .ayplug folder intact. These are native Ayaori modules, not VST2/VST3. '
       'Each platform ZIP includes its module, manifest, trust pin, matching sources and license notices. '
@@ -279,12 +324,23 @@ def release_notes(repo,commit):
     if repo!='Nyan33/ayaori-noref':notes=notes.replace('NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n','')
     if repo=='Nyan33/ayaori-ginny' and commit!=RECOVERY[repo][0]:
         notes+='\nChoose Ginny in Add Instrument in ABI 2 Studio. Trust the processor and editor separately. SDK 2.2 editor-state support enables full patch editing. The 14 factory .aypreset files include two optional Furnace chip profiles.\n'
+    if binary_only:
+        notes=notes.replace('matching sources and license notices','license notices and an exact source pointer')
+        notes+='\n[Corresponding Source at this exact commit]('+source_url(repo.split('/')[1],commit)+'). '
+        notes+='The automatic GitHub Source code download for this tag contains the same project and vendored SDK.\n'
     return notes
 
 def api_write(path,method,payload):
     return json.loads(gh('api','--method',method,path,'--input','-',input_data=json.dumps(payload).encode()).stdout)
 
 def publish(repo_full,tag,commit,assets,guard=None,require_existing=False):
+    layouts={item.get('layout',SOURCE_LAYOUT) for item in assets}
+    need(len(layouts)==1,'mixed or empty release artifact set')
+    binary_only=layouts=={BINARY_LAYOUT}
+    # Never use the new layout to replace a historical published ZIP.
+    need(not binary_only or tag not in HISTORICAL_TAGS,'binary-only packages require a new version')
+    need(binary_only or tag in HISTORICAL_TAGS,'future packages must not embed sources')
+    notes=release_notes(repo_full,commit,binary_only)
     def check_remote_tag():
         need(resolve_tag(repo_full,tag)==commit,'remote tag changed or targets another commit')
         if guard: guard()
@@ -303,7 +359,7 @@ def publish(repo_full,tag,commit,assets,guard=None,require_existing=False):
         # Save the created record's numeric identity; unpublished drafts are not
         # reliably returned by GitHub's published-release-by-tag endpoint.
         created=api_write('repos/'+repo_full+'/releases','POST',
-            {'tag_name':tag,'target_commitish':commit,'name':tag,'body':release_notes(repo_full,commit),'draft':True})
+            {'tag_name':tag,'target_commitish':commit,'name':tag,'body':notes,'draft':True})
         need(created['tag_name']==tag and created['draft'] is True,'unexpected created release')
         release_id=created['id']
     need(type(release_id) is int and release_id>0,'invalid release identity')
@@ -316,7 +372,7 @@ def publish(repo_full,tag,commit,assets,guard=None,require_existing=False):
         return value
     release=record()
     if release['draft']:
-        need(release['name']==tag and release['body'].strip()==release_notes(repo_full,commit).strip(),
+        need(release['name']==tag and release['body'].strip()==notes.strip(),
              'existing draft notes/title require owner review; refusing publication')
     actual={x['name']:x for x in release['assets']}
     need(len(actual)==len(release['assets']),'duplicate release asset names')
@@ -359,7 +415,7 @@ def main():
         a.commit,_=check_recovery(a.repository);a.tag='v1.0.0'
         if a.check_recovery_only:
             print('Approved original tag build:',a.repository,a.commit);return
-    assets=validate_assets(a.artifacts,a.repository.split('/')[1],a.commit,a.tag)
+    assets=validate_assets(a.artifacts,a.repository.split('/')[1],a.commit,a.tag,a.source_checkout)
     verify_sources(assets,a.repository.split('/')[1],a.commit,a.source_checkout)
     if a.verify_only: print(json.dumps(assets,indent=2));return
     need(a.recover or (os.getenv('GITHUB_EVENT_NAME')=='push' and os.getenv('GITHUB_REF')=='refs/tags/'+a.tag),'tag push or approved recovery only')

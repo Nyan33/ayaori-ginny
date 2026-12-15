@@ -122,8 +122,8 @@ static void lifecycle(const AyPluginV2& api){
     }
     for(U n:{0u,100u,g::rawHeader-1,U(before.size()-1),g::stateMax+1})
         check(api.load(d.data,before.data(),n)==AY_INVALID && d.save()==before,"wrong length");
-    auto small=before;
-    check(!api.save(d.data,small.data(),U(before.size()-1)) && small==before,"short save");
+    auto shortOutput=before;
+    check(!api.save(d.data,shortOutput.data(),U(before.size()-1)) && shortOutput==before,"short save");
     d.set(g::profile,0);d.load(before);
     check(d.save()==before && d.get(g::destination)==9 && d.get(g::profile)==2 && !d.get(1102),"state recall");
     float buffer[64];

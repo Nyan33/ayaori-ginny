@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          path: source
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
@@ -41,8 +42,10 @@ jobs:
       - name: Install build tools
         run: python -m pip install cmake==3.31.6
       - name: Check release validation rejects unsafe archives
+        working-directory: source
         run: python .github/scripts/test_release.py
       - name: Build, test and package
+        working-directory: source
         run: python .github/scripts/build.py --target ${{ matrix.target }}
         env:
           QT_PREFIX: ${{ steps.qt.outputs.qt-root-dir }}
@@ -50,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Ginny-${{ matrix.target }}-${{ github.sha }}
-          path: dist/${{ github.sha }}/*
+          path: source/dist/${{ github.sha }}/*
           if-no-files-found: error
           retention-days: 30
 

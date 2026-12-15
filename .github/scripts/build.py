@@ -37,8 +37,9 @@ def main():
         raise SystemExit("Native x86-64 build required; no relabelled binaries")
     os.chdir(ROOT)
     head = git("rev-parse", "HEAD")
-    if git("status", "--porcelain", "--untracked-files=normal"):
-        raise SystemExit("Use a clean checkout: corresponding source must match the build")
+    dirty = git("status", "--porcelain", "--untracked-files=normal")
+    if dirty:
+        raise SystemExit(f"Use a clean checkout: corresponding source must match the build\n{dirty}")
     build = ROOT / "build" / head
     if build.exists():
         raise SystemExit("Use a fresh build directory: " + str(build))

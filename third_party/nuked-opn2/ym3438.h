@@ -1,4 +1,3 @@
-/* Ginny modification, 2026-12-12: per-instance output mode; defined sign arithmetic. See NOTICE. */
 /*
  * Copyright (C) 2017-2021 Alexey Khokholov (Nuke.YKT)
  *
@@ -37,7 +36,8 @@ extern "C" {
 
 enum {
     ym3438_mode_ym2612 = 0x01,      /* Enables YM2612 emulation (MD1, MD2 VA2) */
-    ym3438_mode_readmode = 0x02     /* Enables status read on any port (TeraDrive, MD1 VA7, MD2, etc) */
+    ym3438_mode_readmode = 0x02,    /* Enables status read on any port (TeraDrive, MD1 VA7, MD2, etc) */
+    ym3438_mode_opn = 0x04          /* Outputs full, unshifted signal per channel (OPN/OPNA/OPNB) */
 };
 
 #include <stdint.h>
@@ -55,7 +55,6 @@ typedef int8_t          Bit8s;
 
 typedef struct
 {
-    Bit32u chip_type;
     Bit32u cycles;
     Bit32u channel;
     Bit16s mol, mor;
@@ -123,6 +122,9 @@ typedef struct
     Bit8u eg_ssg_inv[24];
     Bit32u eg_read[2];
     Bit8u eg_read_inc;
+    /* Settings */
+    Bit8u chip_type;
+    Bit8u msw;
     /* FM */
     Bit16s fm_op1[6][2];
     Bit16s fm_op2[6];
@@ -200,6 +202,7 @@ typedef struct
 
 void OPN2_Reset(ym3438_t *chip);
 void OPN2_SetChipType(ym3438_t *chip, Bit32u type);
+void OPN2_SetMSW(ym3438_t *chip, Bit32u msw);
 void OPN2_Clock(ym3438_t *chip, Bit16s *buffer);
 void OPN2_Write(ym3438_t *chip, Bit32u port, Bit8u data);
 void OPN2_SetTestPin(ym3438_t *chip, Bit32u value);

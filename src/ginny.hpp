@@ -65,7 +65,7 @@ struct Ginny {
             s.bytes[j]=B(128+int(122.*std::sin(phase)*std::exp(-23.*t)));
         }
     }
-    static void patch(Settings& s,U i,U which) {
+    static constexpr void patch(Settings& s,U i,U which) {
         auto set=[&](U k,int x){s.at(i,k)=float(x);};
         auto unit=[&](U k,int ratio,int loss,int decay,int sustain) {
             set(op(k,mul),ratio);set(op(k,tl),loss);set(op(k,dr),decay);set(op(k,sl),sustain);
@@ -95,6 +95,13 @@ struct Ginny {
     }
     Opn chip;
     PSG psg;
+    FurnacePSG nuked;
+    bool furnace{},msw{};
+    int lastGain[4]{};
+    void psgWrite(B byte) {
+        if(furnace) nuked.write(byte);
+        else psg.write(byte);
+    }
     Filter filter[2];
     U master{},sampleRate{},psgClocks{};
     uint64_t phase{},divisor{};
@@ -116,6 +123,9 @@ struct Ginny {
         chip.reset(integrated);bias=integrated?0:3;
         scanHead=0;sum[0]=sum[1]=0;
         for(auto& row:scan) row[0]=row[1]=0;
+        OPN2_SetMSW(&chip.fm,msw?1:0);
+        if(furnace) nuked.reset();
+        for(auto& gain:lastGain) gain=-1;
         psg={};psgClocks=0;lastNoise=-1;cachedLfo=0;
         for(auto& f:filter) f.reset(rate);
         for(auto& c:cache) c=-1;
@@ -126,7 +136,7 @@ struct Ginny {
         tuneClock=0;cursor=0;playing=false;pcmPhase=0;
     }
     void write(U address,B value) {
-        if(address==0x200) psg.write(value);
+        if(address==0x200) psgWrite(value);
         else chip.write(address,value);
     }
     void set(U address,int val) {
@@ -135,7 +145,7 @@ struct Ginny {
     static U reg(U i) {return (i>=3?256:0)+i%3;}
     static U key(U i) {return i%3+(i>=3?4:0);}
     void stop(U i,const Settings& s) {
-        if(i>=6) {psg.write(B(0x9f|((i-6)<<5)));return;}
+        if(i>=6) {lastGain[i-6]=-1;psgWrite(B(0x9f|((i-6)<<5)));return;}
         if(i==5 && s.at(i,dac)>0) {playing=false;chip.write(0x2a,128);return;}
         chip.write(0x28,B(key(i)));lastKey[i]=0;sendNote[i]=false;
     }
@@ -162,14 +172,17 @@ struct Ginny {
             if(j<3) {
                 int t=int(std::clamp(std::lround(master/(15.*32.*h)),1L,1023L));
                 if(t!=lastTone[j]) {
-                    psg.write(B(0x80|(j<<5)|(t&15)));psg.write(B(t>>4));lastTone[j]=t;
+                    psgWrite(B(0x80|(j<<5)|(t&15)));psgWrite(B(t>>4));lastTone[j]=t;
                 }
             } else {
                 int mode=(get(white)<<2)|get(noiseClock);
-                if(mode!=lastNoise || v.attack) {psg.write(B(0xe0|mode));lastNoise=mode;}
+                if(mode!=lastNoise || v.attack) {psgWrite(B(0xe0|mode));lastNoise=mode;}
             }
             int gain=amp>0 ? std::max(0,get(psgLevel)+int(std::lround(10.*std::log10(amp)))):0;
-            psg.write(B(0x90|(j<<5)|(15-gain)));
+            if(!furnace || lastGain[j]!=gain) {
+                lastGain[j]=gain;
+                psgWrite(B(0x90|(j<<5)|(15-gain)));
+            }
             return;
         }
         U channel=reg(i);
@@ -225,8 +238,11 @@ struct Ginny {
             }
             int16_t out[2]{};
             chip.tick(out);
-            if((psgClocks+=42)>=240) {psgClocks-=240;psg.clock();}
-            double square=psg.mix()*.19;
+            if((psgClocks+=42)>=240) {
+                psgClocks-=240;
+                if(furnace) nuked.clock(); else psg.clock();
+            }
+            double square=(furnace?nuked.signal:psg.mix())*.19;
             // Integrate an entire 24-slot multiplex scan before decimating.
             // Otherwise a near-53 kHz switching component aliases near 5 kHz.
             for(unsigned k=0;k<2;k++) {
@@ -237,7 +253,7 @@ struct Ginny {
             a+=sum[0]/(185.*24.)+square;b+=sum[1]/(185.*24.)+square;
         }
         l=filter[0].process(a/ticks);r=filter[1].process(b/ticks);
-        return !chip.overflow;
+        return !chip.overflow && !(furnace && nuked.overflow);
     }
 };
 }

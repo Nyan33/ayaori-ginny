@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include "ym3438.h"
+extern "C" {
+#include "ympsg.h"
+}
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -46,6 +49,40 @@ struct PSG {
         float y=0;
         for(U i=0;i<4;i++) if(output[i]) y+=amp[volume[i]];
         return -y;
+    }
+};
+// Equivalent to Furnace's Sega PSG Nuked acquisition quantum: one
+// latch/data byte, then 16 master PSG ticks. Never send adjacent bytes
+// before the latch has been consumed. Keep an instance-local bounded FIFO.
+struct FurnacePSG {
+    ympsg_t core{};
+    static constexpr U capacity = 1024;
+    B bytes[capacity]{};
+    U begin{}, count{};
+    bool overflow{};
+    float signal{};
+    void reset() {
+        YMPSG_Init(&core, 0, 12, 15, 32767);
+        // IC release is pipelined. Drain it before accepting a frame-zero latch.
+        for(unsigned j=0;j<32;++j) YMPSG_Clock(&core);
+        begin=count=0;
+        overflow=false;
+        signal=0;
+    }
+    void write(B value) {
+        if(count==capacity) {overflow=true;return;}
+        bytes[(begin+count++)%capacity]=value;
+    }
+    void clock() {
+        if(count) {
+            YMPSG_Write(&core,bytes[begin]);
+            begin=(begin+1)%capacity;
+            --count;
+        }
+        for(unsigned j=0;j<16;++j) YMPSG_Clock(&core);
+        int left=0,right=0;
+        YMPSG_GetOutput(&core,&left,&right);
+        signal=-float(left)/8192.f; // mono Sega output, Ginny bus polarity
     }
 };
 struct Opn {

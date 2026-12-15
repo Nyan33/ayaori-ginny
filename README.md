@@ -1,124 +1,140 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Ginny
 
-Write for the six-channel OPN2 and the three square voices plus noise of
-the console PSG in one Ayaori **AyPlug ABI 1** instrument. This is native
-audio code, not a VST, ROM player or soundfont. No game assets are bundled.
+A native Mega Drive–style instrument for [Ayaori Studio](https://github.com/Nyan33/ayaori).
+Play six FM voices, substitute PCM for the sixth, or switch to three square
+voices and noise. The processor, patch editor and 14 factory presets live
+in one **Ginny.ayplug** folder. You do not need Furnace, an external editor,
+a ROM or a separate host application.
 
-![Ginny Qt editor with Glass arpeggio and operator 3 on FM 1](docs/images/ginny-operators.webp)
+![Ginny in Ayaori Studio, playing the eight-step Glass arpeggio](docs/images/ginny-studio.png)
 
-*Running Qt editor · Linux x86-64, offscreen capture. The loaded Ginny
-module has Glass arpeggio on FM 1, with its third operator selected.*
+*The running Linux Qt editor inside Studio, captured offscreen. The front
+panel uses the original console artwork, not a live 3D scene.*
 
-## Downloads
+## Install and play
 
-Get **Ginny 1.0.0** from [GitHub Releases](https://github.com/Nyan33/ayaori-ginny/releases).
-Choose `Ginny-1.0.0-windows-x86_64.ayplug.zip` or
-`Ginny-1.0.0-linux-x86_64.ayplug.zip`. GitHub accepts files, so the existing
-**Ginny.ayplug directory** is distributed inside a ZIP, not replaced by a
-new plug-in format. Unzip it and keep the whole directory intact.
+1. Use a matching **1.1.0 / ABI 2** platform ZIP from
+   [Releases](https://github.com/Nyan33/ayaori-ginny/releases) when available,
+   or [build this revision](RELINK.md). **1.0.0 is a different ABI 1 build.**
+   Keep its old installation separately if you still use that host.
+2. Extract the archive on a local disk. Keep the **entire** Ginny.ayplug
+   directory intact. In Studio go to **Preferences → Plug-ins → Add folder…**,
+   select its *parent* folder and choose **Apply and rescan**.
+3. Choose **Add Instrument → Ginny**. Only approve builds you trust. Studio
+   asks separately about the processor and its native editor. If you grant
+   only processor access, generic controls remain available. Use **Project →
+   AYPLUG → Relink / review trust…** to review your selection.
+4. Click **FM 1**, choose **Glass arpeggio** in the cartridge slot, then
+   hold a note in the Piano Roll. The red triangle auditions a short phrase;
+   the square stops it. Open **Steps** to adjust the pattern. Arrow keys
+   select a cell, **+/−** changes it, **Enter** edits the number and
+   **Backspace** resets it.
 
-Each platform ZIP contains the module, manifest, SHA-256 trust pin,
-`BUILD.json`, matching plug-in and pinned SDK source, and license notices.
-Use an ABI 1 host.
-This is **not VST2/VST3**. No new double-click installer or in-app import is
-claimed. Linux builds target Ubuntu 24.04 or compatible newer x86-64 systems.
-Checksums detect corruption; they are not independent signatures.
+Full editing requires a Studio build with the **SDK 2.2 editor-state**
+extension. Older ABI 2 hosts can still play Ginny. An editor v1 host without
+that extension exposes the mapped controls but not the complete step grid,
+all FM parameters or PCM import. This is **not VST2/VST3**. The optional
+Qt editor must match the host architecture, runtime and compatible Qt build.
 
-[Build plug-in packages](https://github.com/Nyan33/ayaori-ginny/actions/workflows/build.yml)
-builds/tests both platforms on main and PRs. A version-tag push publishes
-a Release only after both jobs pass: assets are validated, uploaded to a
-draft and downloaded again to verify their hashes before publication.
-Old version tags are never moved. Ordinary CI artifacts expire after 30 days;
-Release assets are the intended downloads.
+## Two ways to pick a sound
 
-## Start playing
+The **cartridge** changes one voice. The top row selects which voice MIDI
+channel 1 and the Piano Roll play. When a selector changes during a note,
+the original voice still receives its release. MIDI channels 2–10 can also
+play their corresponding lanes directly. Channels 11–16 are unused.
 
-Use Ayaori's `experiment/native-plugin-sdk` checkout containing `native/`,
-CMake 3.20+, a C11 compiler and C++20. No network or Qt is needed for DSP.
+| Voice | Route | Cartridge choices |
+|---|---|---|
+| FM 1…5 | Selected voice; 2–5 also direct | Pure carrier, Rubber bass, Chime stack, Voltage brass, Glass arpeggio and Night organ |
+| FM 6 / DAC | Selected voice or channel 6 | The same six FM sounds, or DAC kick / roll **instead of** FM 6 |
+| PSG 1…3 | Selected voice or channels 7–9 | Square lead or Octave pulse |
+| Noise | Selected voice or channel 10 | Hiss or Metal ring; the fourth clock follows PSG 3 |
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAYAORI_SDK=/absolute/path/to/ayaori/native
-cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
-```
+**Project → AYPLUG** manages complete instrument snapshots, including
+the other voices, the selected lane, steps, chip profile and PCM bytes.
 
-Output: `build/Ginny.ayplug/` and its build pin. Open the **trusted local
-build** in `ay-studio` with an absolute directory and expected binary hash.
-See Ayaori's `native/README.md` for host and demo commands. The preset
-slot selects a **patch for the active channel**.
+![Project AYPLUG submenu in Studio](docs/images/ayplug-presets.png)
 
-| MIDI | Button | Cartridge | Behaviour |
-|---|---|---|---|
-| 1–5 | FM 1…5 | 1–6 | Pure carrier, Rubber bass, Chime stack, Voltage brass, Glass arpeggio or Night organ. |
-| 6 | FM 6 / DAC | 1–8 | A sixth normal FM lane, **or** DAC kick / roll. Not an extra seventh FM voice. |
-| 7–9 | PSG 1…3 | 9–10 | Square lead or Octave pulse. Three independent 10-bit divider timers. |
-| 10 | Noise | 11–12 | White hiss or metal ring. The fourth noise clock setting follows PSG 3. |
+- **Load factory preset…** opens the read-only collection in
+  `Ginny.ayplug/Presets/`. Presets 01–12 use the original voicing;
+  13 and 14 demonstrate the alternate chip profiles.
+- **Save new preset…** creates a user file under
+  `Ginny.ayplug.data/org.ayaori.ginny/Presets/`, *next to* the package.
+  Keep that folder when updating Ginny. **Load preset…** recalls the file.
+- The shared `.aypreset` envelope contains Ginny's stable ID, format revision
+  and SHA-256 digest. The host rejects a file for another plug-in or
+  damaged data. An old raw patch is not an ABI 2 preset. Renaming it will
+  not work. Projects retain their committed patch even when source PCM
+  or a user preset is later moved.
 
-Try **FM 1 → Glass arpeggio → Operators**. Each of the four physical
-operators exposes its ratio (0 maps to 0.5×), detune, attenuation, attack,
-decay, sustain rate and level, release, key scaling, AM and SSG-EG fields.
+## Editing the chip
+
+The four FM operators expose ratio (0 means 0.5×), detune, attenuation,
+attack, decay, sustain rate and level, release, key scaling, AM and SSG-EG.
 The key mask uses bits 1 / 2 / 4 / 8. Choose a hardware algorithm 0–7,
-feedback 0–7 and left/both/right output routing. The **Clock** tab selects
-region, output revision and shared LFO; AM and pitch depths are per channel.
-**Steps** edits pitch, level and feedback without retriggering the gate.
+feedback 0–7 and left/both/right routing. The **Clock** tab selects the
+region, output revision, shared LFO and emulation profile. AM and pitch
+depths are per channel. **Steps** edits pitch, level and timbre without
+retriggering the gate.
 
 For PCM, choose the sixth lane and insert **DAC · kick** or switch Channel 6
-to DAC. Load 1–65536 bytes of unsigned 8-bit mono raw PCM, centred at 128.
-The selected PCM Hz is the MIDI 60 rate, transposed by key and capped at
-24 kHz. Pick Once or Repeat. The sample is stored inside the host preset.
-Choosing an FM patch restores the shared lane. The original factory drum is
-generated in source.
+to DAC. Load 1–65,536 bytes of unsigned 8-bit mono raw PCM centred at 128
+(`.raw` or `.pcm`, not a WAV header). The selected rate applies to MIDI 60,
+transposed by key and capped at 24 kHz. Pick Once or Repeat. Switching
+cartridges keeps your sample; load a *whole* factory preset to restore
+the built-in drum. It is generated in source and contains no game audio.
 
-![Ginny Qt editor showing eight Glass arpeggio steps](docs/images/ginny-steps.webp)
+## Furnace profiles
 
-*Running Qt editor · Steps. Pitch moves through eight offsets at 16 steps/s;
-the feedback row inherits the FM patch setting.*
+![Clock panel with Furnace PSG selected inside Studio](docs/images/ginny-furnace.png)
+
+- **Legacy** is the default. It keeps Ginny's original PSG and classic FM
+  voicing, with the OPN2 code pinned from Furnace.
+- **Furnace PSG** selects the Nuked PSG implementation used by Furnace.
+- **Furnace PSG + MSW** also selects the alternate FM output path.
+
+Ginny uses the chip cores from [Furnace](https://github.com/tildearrow/furnace/tree/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/extern),
+not its tracker, instruments, songs or user interface. There is no `.fur`
+song loader or claim that arbitrary Furnace projects will null against it.
 
 ## Signal and limits
 
 - NTSC / PAL master clock 53,693,175 / 53,203,424 Hz. OPN2 input is master/7.
   Six FM clocks per internal tick; one register slot scan spans 24 ticks.
-  The wrapper serialises address and data, waits for the busy period, and
-  integrates a rolling 24-slot output before host-rate resampling. Glides
-  use a 1 kHz driver tick, not simultaneous register writes. The bounded
-  command queue reports AY_BUSY rather than silently dropping an overflow.
-- Discrete YM2612 and integrated YM3438 mode are per instance. The vendored
-  core models operators, algorithms, envelopes, LFO and timers. Use raw
-  AY_WRITE for direct port-register data, including timer and channel-3
-  modes: $021…$0B6, $130…$1B6, and $200 for a PSG serial byte. The driver
-  does not add a CSM or four-operator split keyboard. Do not interleave
-  raw streams with cached musical controls.
-- PSG input is master/15. Tone frequency is input/(32·max(1,divider)).
-  The model has 2 dB steps, a 16-bit LFSR with periodic and white feedback,
-  three fixed noise periods and the tone-3-derived period. The low-pass
-  and DC removal stages approximate a console output; they are not a
-  measured revision-specific analogue circuit. CD and 32X are out of scope.
-- Tests compare both OPN2 revisions against deterministic original-upstream
-  register-trace fingerprints, exercise all eight algorithms, hardware
-  timers, stereo, LFO, sample replacement, PSG feedback and real package
-  audio. This is a **software reference**, not a hardware recording or an
-  assertion of analogue identity.
+  The driver serializes writes, respects the busy period and integrates
+  a rolling 24-slot output before host-rate resampling. Glides use a 1 kHz
+  driver tick. The bounded command queue reports AY_BUSY on overflow.
+- Discrete YM2612 and integrated YM3438 mode are per instance. ABI 2
+  exposes 187 parameters, 172 automatable. This musical interface does
+  not accept raw register streams. There is no CSM or split keyboard.
+- PSG input is master/15. Tone frequency is approximately
+  input/(32·max(1,divider)). Analogue filtering is an approximation,
+  not a measured console revision. CD and 32X are out of scope.
+- Tests cover timers, stereo, LFO, all eight algorithms, step editing,
+  sample replacement, preset integrity, overlapping attacks, reset and
+  panic. The software-reference probes are not hardware recordings.
 
-## Sound core
+## Builds and licensing
 
-[NOTICE](NOTICE) records the pinned [Nuked OPN2](https://github.com/nukeykt/Nuked-OPN2/tree/335747d78cb0abbc3b55b004e62dad9763140115)
-source, modifications and upstream hashes. See the [rebuild
-instructions](RELINK.md). No console manufacturer sponsors this project.
+[Build and relink](RELINK.md) · [Chip and SDK provenance](NOTICE) ·
+[License texts](LICENSES/)
 
-## License map
+The workflow builds native x86-64 modules on Windows and Linux, tests
+both the build and the extracted ZIP, and includes matching sources. A
+version tag only publishes after the two packages pass validation. A
+checksum detects corruption; it is **not** an independent signature.
 
 The [root LICENSE](LICENSE) is **AGPL-3.0-only**, not a blanket change to
-everything shipped together. The full texts are in [LICENSES](LICENSES/).
+everything shipped together. See each file's SPDX header.
 
 | Material | Terms |
 |---|---|
-| Original `src/`, `tests/` and `CMakeLists.txt`, including the built-in patch definitions and sample-generation routines | AGPL-3.0-only |
-| Artwork and screenshots in `docs/images/` and `Resources/chassis.jpg` | GPL-3.0-only |
-| Original README and other first-party documentation | GPL-3.0-only |
-| Ayaori host, `native/include/ayplug.h` and `aychip.hpp`, build helpers, test helpers, Qt editor and `host/demo.cpp` in the separate SDK | GPL-3.0-only, including the parts compiled into this module |
-| Noto Sans Display 2.003 Bold and Bold Italic, copyright 2015 Google Inc. | SIL OFL-1.1. No font files embedded or distributed. |
-| `third_party/nuked-opn2/ym3438.c` and `.h`, including local modifications | LGPL-2.1-or-later; LGPLv3 selected for this combination. See [NOTICE](NOTICE) and [relinking](RELINK.md). |
+| Original instrument code, factory generator, test cases and packaging | AGPL-3.0-only |
+| SDK subset, legacy driver and test adapters, Qt editor, artwork, screenshots and documentation | GPL-3.0-only |
+| Noto Sans Display 2.003 Bold and Bold Italic, copyright 2015 Google Inc. | SIL OFL-1.1; no font files embedded or distributed |
+| Nuked OPN2 in `third_party/nuked-opn2`, including local modifications | LGPL-2.1-or-later; LGPLv3 selected for this combination |
+| Nuked PSG in `third_party/nuked-psg` | GPL-2.0-or-later; GPLv3 selected for this combination |
 
 Factory patch code is part of the instrument. A saved `.aypreset` is a data
 snapshot, not a copy of the synth executable. The license does not by itself

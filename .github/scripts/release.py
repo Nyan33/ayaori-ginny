@@ -30,6 +30,69 @@ def safe_path(name):
         need(part not in ('','.','..') and re.fullmatch(r'[A-Za-z0-9._-]+',part),'unsafe ZIP component')
         need(not part.endswith('.') and part.split('.')[0].upper() not in RESERVED,'Windows-reserved ZIP path')
 
+def native_machine(binary,target):
+    if target=='windows-x86_64':
+        need(binary[:2]==b'MZ' and len(binary)>=64,'not a PE module')
+        offset=struct.unpack_from('<I',binary,0x3c)[0]
+        need(offset+6<=len(binary) and binary[offset:offset+4]==b'PE\x00\x00' and struct.unpack_from('<H',binary,offset+4)[0]==0x8664,'not an x86-64 PE module')
+    else:
+        need(target=='linux-x86_64' and binary[:6]==b'\x7fELF\x02\x01' and len(binary)>=64 and struct.unpack_from('<H',binary,18)[0]==62,'not an x86-64 ELF module')
+
+
+GINNY_FACTORY = (
+    "01-Pure-carrier", "02-Rubber-bass", "03-Chime-stack", "04-Voltage-brass",
+    "05-Glass-arpeggio", "06-Night-organ", "07-DAC-kick", "08-DAC-roll",
+    "09-Square-lead", "10-Octave-pulse", "11-Hiss", "12-Metal-ring",
+    "13-Furnace-Square-lead", "14-Furnace-MSW-Night-organ",
+)
+
+
+def ginny_bundle(z, read, manifest, target, digest, source):
+    package='Ginny.ayplug/'
+    need(set(manifest)=={'format','abi','id','name','vendor','version','role','target',
+                         'module','sha256','inputs','outputs','midi'},'processor manifest shape')
+    need(manifest['name']=='Ginny' and manifest['vendor']=='Ayaori' and
+         manifest['role']=='instrument' and manifest['inputs']==0 and manifest['outputs']==2 and
+         manifest['midi'] is True,'processor must accept MIDI and output stereo')
+    editor='GinnyEditor.'+('dll' if target=='windows-x86_64' else 'so')
+    asset='resources/Ginny.glb'
+    notices={'LICENSE','NOTICE','RELINK.md'} | {
+        'LICENSES/'+stem+'.txt' for stem in ('AGPL-3.0-only','GPL-2.0-or-later',
+        'GPL-3.0-only','LGPL-2.1-or-later','LGPL-3.0-only','OFL-1.1')}
+    factory={'Presets/'+name+'.aypreset' for name in GINNY_FACTORY}
+    expected={'manifest.json',manifest['module'],'editor.json',editor,asset} | notices | factory
+    need({p for p in z.namelist() if p.startswith(package)}=={package+p for p in expected},
+         'package must contain exactly the processor, editor, artwork, 14 factory patches and notices')
+    for path in notices:
+        need(read(package+path).replace(b'\r\n',b'\n')==read(source+path).replace(b'\r\n',b'\n'),
+             'licensing files differ from source')
+    descriptor=json.loads(read(package+'editor.json'),object_pairs_hook=pairs)
+    gui=read(package+editor)
+    native_machine(gui,target)
+    plate=read(package+asset)
+    need(plate[:8]==b'glTF\x02\x00\x00\x00' and len(plate)>=20 and
+         struct.unpack_from('<I',plate,8)[0]==len(plate),'invalid faceplate')
+    need(descriptor=={'format':'ayeditor','abi':1,'id':manifest['id'],'backend':'qt6-widgets',
+                      'processorSha256':digest,'module':editor,'sha256':sha(gui),
+                      'asset':asset,'assetSha256':sha(plate)},'processor/editor/artwork identity mismatch')
+    patches=set()
+    for path in factory:
+        patch=read(package+path)
+        need(patch[:12]==b'AYP3\1\1\0\0\20\0\0\0' and
+             patch[16:32]==b'org.ayaori.ginny' and patch[32:40]==b'GIN2\1\0\0\0',
+             'expected internal SDK 2.2 Ginny preset without external media')
+        length=struct.unpack_from('<I',patch,12)[0]
+        need(8960<length<=74496 and len(patch)==32+length+64 and
+             sha(patch[:-64]).encode()==patch[-64:],'bad preset size or digest')
+        patches.add(patch[-64:])
+    need(len(patches)==len(factory),'duplicate factory patches')
+    for path in ('src/plugin.cpp','src/v2.hpp','tools/factory.cpp','editor/entry.cpp',
+                 'editor/panel.cpp','Resources/chassis.jpg','third_party/nuked-psg/ympsg.c',
+                 'sdk/vendor/include/ayaori/ayplug_v2.h','sdk/vendor/include/ayaori/aypreset.hpp',
+                 'sdk/vendor/include/ayaori/ay_editor_state_v1.h'):
+        need(read(source+path),'incomplete corresponding source')
+
+
 def validate_zip(path,repo,commit,tag,target):
     need(path.is_file() and not path.is_symlink(),'regular archive required')
     need(0<path.stat().st_size<=MAX_ARCHIVE,'archive size limit')
@@ -69,9 +132,10 @@ def validate_zip(path,repo,commit,tag,target):
         meta=json.loads(read('BUILD.json'),object_pairs_hook=pairs)
         need(meta.get('plugin')==name and meta.get('plugin_version')==version,'build name/version mismatch')
         need(meta.get('commit')==commit and meta.get('target')==target and meta.get('tests')=='passed','build provenance mismatch')
-        need(re.fullmatch(r'[0-9a-f]{40}',meta.get('sdk_commit','')),'missing exact SDK source pin')
+        modern=name=='Ginny' and version!='1.0.0'
+        need(re.fullmatch(r'[0-9a-f]{40}',meta.get('sdk_tree' if modern else 'sdk_commit','')),'missing exact SDK source pin')
         manifest=json.loads(read(package+'/manifest.json'),object_pairs_hook=pairs)
-        abi=1 if name in ('Nessie','Ginny') else 2
+        abi=1 if name in ('Nessie','Ginny') and not modern else 2
         need(manifest.get('format')=='ayplug' and manifest.get('abi')==abi and meta.get('abi')==abi,'native ABI changed')
         need(manifest.get('id')=='org.ayaori.'+name.lower() and manifest.get('target')==target,'native identity/target mismatch')
         module=name+('.dll' if target.startswith('windows') else '.so')
@@ -80,12 +144,7 @@ def validate_zip(path,repo,commit,tag,target):
         need(manifest.get('sha256')==digest and meta.get('module_sha256')==digest,'module digest mismatch')
         need(read(package+'.sha256').decode().strip()==digest,'native trust pin mismatch')
         if abi==2: need(manifest.get('version')==version,'native manifest semantic version mismatch')
-        if target.startswith('windows'):
-            need(binary[:2]==b'MZ' and len(binary)>=64,'not a PE module')
-            offset=struct.unpack_from('<I',binary,0x3c)[0]
-            need(offset+6<=len(binary) and binary[offset:offset+4]==b'PE\x00\x00' and struct.unpack_from('<H',binary,offset+4)[0]==0x8664,'not an x86-64 PE module')
-        else:
-            need(binary[:6]==b'\x7fELF\x02\x01' and len(binary)>=64 and struct.unpack_from('<H',binary,18)[0]==62,'not an x86-64 ELF module')
+        native_machine(binary,target)
         source='Source/'+repo+'/'
         cmake=read(source+'CMakeLists.txt').decode()
         need(re.search(r'project\('+name+r' VERSION '+re.escape(version)+r' LANGUAGES',cmake),'source project version mismatch')
@@ -96,6 +155,8 @@ def validate_zip(path,repo,commit,tag,target):
             read('Source/ayaori-native-sdk/native/include/ayplug.h')
             read(source+'LICENSES/AGPL-3.0-only.txt')
             read(source+'Resources/chassis.jpg')
+        elif modern:
+            ginny_bundle(z,read,manifest,target,digest,source)
         else:
             read('Source/ayaori-plugin-sdk/LICENSE')
             read('Source/ayaori-plugin-sdk/include/ayaori/ayplug_v2.h')
@@ -131,17 +192,21 @@ def tracked_source(checkout,paths=(),windows=False):
 def verify_sources(assets,repo,commit,checkout):
     head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=checkout).decode().strip()
     need(head==commit,'release checkout commit mismatch')
-    legacy=repo in ('ayaori-nessie','ayaori-ginny')
+    # Ginny 1.0.0 used the external ABI 1 SDK. New builds use the audited,
+    # vendored subset so neither compilation nor verification needs a moving ref.
+    modern=repo=='ayaori-ginny' and assets and all(asset['abi']==2 for asset in assets)
+    legacy=repo in ('ayaori-nessie','ayaori-ginny') and not modern
     sdk=checkout/'.dependencies/sdk'
-    sdk_head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=sdk).decode().strip()
+    sdk_head=subprocess.check_output(['git','rev-parse','HEAD:sdk/vendor' if modern else 'HEAD'],
+                                     cwd=checkout if modern else sdk).decode().strip()
     paths=('native','LICENSE','engine.cpp','engine.hpp','automation.cpp','automation.hpp','project.cpp','project.hpp') if legacy else ()
     prefix='Source/'+('ayaori-native-sdk/' if legacy else 'ayaori-plugin-sdk/')
     canonical={'Source/'+repo+'/'+n:v for n,v in tracked_source(checkout).items()}
-    canonical.update({prefix+n:v for n,v in tracked_source(sdk,paths).items()})
+    if not modern:canonical.update({prefix+n:v for n,v in tracked_source(sdk,paths).items()})
     for asset in assets:
         windows=asset['target']=='windows-x86_64'
         expected={'Source/'+repo+'/'+n:v for n,v in tracked_source(checkout,windows=windows).items()}
-        expected.update({prefix+n:v for n,v in tracked_source(sdk,paths,windows=windows).items()})
+        if not modern:expected.update({prefix+n:v for n,v in tracked_source(sdk,paths,windows=windows).items()})
         need(set(expected)==set(canonical),'source encoding changed file set')
         for name,data in expected.items():
             if data!=canonical[name]:
@@ -150,7 +215,7 @@ def verify_sources(assets,repo,commit,checkout):
                 data.decode('utf-8')  # Binary sources may never take a text conversion path.
         with zipfile.ZipFile(asset['path']) as z:
             meta=json.loads(z.read('BUILD.json'),object_pairs_hook=pairs)
-            need(meta['sdk_commit']==sdk_head and meta['sdk_repository']==('Nyan33/ayaori' if legacy else 'Nyan33/ayaori-plugin-sdk'),'SDK source commit mismatch')
+            need(meta['sdk_tree' if modern else 'sdk_commit']==sdk_head and meta['sdk_repository']==('Nyan33/ayaori' if legacy else 'Nyan33/ayaori-plugin-sdk'),'SDK source commit mismatch')
             names={n for n in z.namelist() if n.startswith('Source/')}
             need(names==set(expected),'corresponding source file set mismatch')
             for name,data in expected.items():
@@ -212,6 +277,8 @@ def release_notes(repo,commit):
       'NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n'
       'Source commit: '+commit+'\n')
     if repo!='Nyan33/ayaori-noref':notes=notes.replace('NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n','')
+    if repo=='Nyan33/ayaori-ginny' and commit!=RECOVERY[repo][0]:
+        notes+='\nChoose Ginny in Add Instrument in ABI 2 Studio. Trust the processor and editor separately. SDK 2.2 editor-state support enables full patch editing. The 14 factory .aypreset files include two optional Furnace chip profiles.\n'
     return notes
 
 def api_write(path,method,payload):
